@@ -120,8 +120,12 @@ const MAP_EVENTS = {
     ]
 };
 
+function normalizeTileIndex(position) {
+    return ((Number(position) % 48) + 48) % 48;
+}
+
 function getMapTileType(position) {
-    const index = ((Number(position) % 48) + 48) % 48;
+    const index = normalizeTileIndex(position);
     if (index % 13 === 7) return "mapEvent";
     if (index % 8 === 5) return "red";
     if (index % 9 === 4) return "event";
@@ -271,6 +275,8 @@ function getGameState(room) {
     if (!game) return null;
 
     return {
+        mapName: room.mapName,
+        mapIndex: Math.max(0, MAPS.indexOf(room.mapName)),
         phase: game.phase,
         turnIndex: game.turnIndex,
 
@@ -494,6 +500,7 @@ function restorePlayer(socket, playerId, room) {
     socket.emit("roomRestored", {
         code: room.code,
         mapName: room.mapName,
+        mapIndex: Math.max(0, MAPS.indexOf(room.mapName)),
         players: publicPlayers(room),
         gameState: getGameState(room)
     });
@@ -1272,7 +1279,8 @@ function rollDice(socket) {
     player.double = false;
     player.pos += total;
 
-    let tileType = getMapTileType(player.pos);
+    const normalizedPos = normalizeTileIndex(player.pos);
+    let tileType = getMapTileType(normalizedPos);
     let message = "";
     let coinsChange = 0;
     let mapEvent = null;
@@ -1300,8 +1308,9 @@ function rollDice(socket) {
         message = "¡Ganaste 10 monedas!";
     }
 
-
+    const canOfferGem = tileType === "event" && normalizedPos === game.gemTileIndex;
     game.hasRolled = true;
+    game.gemOfferPlayerId = canOfferGem ? playerId : null;
 
     io.to(room.code).emit("diceResult", {
         playerId,
@@ -1314,17 +1323,16 @@ function rollDice(socket) {
         coinsChange,
         message,
         mapEvent,
-        gemOffer: tileType === "event" && player.pos % 48 === game.gemTileIndex,
+        gemOffer: canOfferGem,
         players: publicPlayers(room)
     });
 
-    game.gemOfferPlayerId = tileType === "event" && player.pos % 48 === game.gemTileIndex ? playerId : null;
     sendGameState(room);
 
     game.advanceTimer = setTimeout(() => {
         game.gemOfferPlayerId = null;
         advanceTurn(room);
-    }, game.gemOfferPlayerId ? 8000 : 1800);
+    }, canOfferGem ? 8000 : 1800);
 }
 
 function buyItem(socket, data) {
@@ -1404,7 +1412,6 @@ function buyItem(socket, data) {
     sendGameState(room);
 }
 
-
 function buyGem(socket) {
     const room = getRoom(socket);
     if (!room || !room.started || !room.game || room.game.phase !== "turn") return;
@@ -1416,7 +1423,7 @@ function buyGem(socket) {
     if (!player || !player.connected || game.currentPlayerId !== playerId) return;
     const validGemWindow = !game.hasRolled || game.gemOfferPlayerId === playerId;
     if (!validGemWindow) return;
-    if (player.pos % 48 !== game.gemTileIndex) {
+    if (normalizeTileIndex(player.pos) !== game.gemTileIndex) {
         socket.emit("roomError", "El cristal no está en tu casilla actual.");
         return;
     }
@@ -1651,6 +1658,22 @@ io.on("connection", socket => {
             restorePlayer(socket, playerId, previousRoom);
         }
     }
+
+    socket.on("restoreSession", data => {
+        const pid = String(data?.playerId || socket.data.playerId);
+        socket.data.playerId = pid;
+        const code = String(data?.code || playerRooms.get(pid) || "")
+            .trim()
+            .toUpperCase();
+        const room = rooms.get(code);
+
+        if (room && getPlayer(room, pid)) {
+            playerRooms.set(pid, code);
+            restorePlayer(socket, pid, room);
+        } else {
+            socket.emit("roomError", "La sala no existe o expiró en el servidor.");
+        }
+    });
 
     socket.on("getRooms", () => {
         socket.emit("roomList", getRoomListForPlayer(socket.data.playerId));
