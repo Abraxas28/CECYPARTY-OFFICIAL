@@ -128,6 +128,12 @@ function getMapTileType(position) {
     return "blue";
 }
 
+function chooseGemTile(excluded = -1) {
+    const candidates = Array.from({ length: 48 }, (_, index) => index)
+        .filter(index => getMapTileType(index) === "event" && index !== excluded);
+    return candidates.length ? candidates[Math.floor(Math.random() * candidates.length)] : 4;
+}
+
 function triggerMapEvent(room, player) {
     const events = MAP_EVENTS[room.mapName] || MAP_EVENTS[MAPS[0]];
     const selected = events[Math.floor(Math.random() * events.length)];
@@ -194,7 +200,8 @@ function publicPlayers(room) {
             double: player.double,
             frozen: player.frozen,
             shield: player.shield,
-            connected: true
+            connected: true,
+            crystals: player.crystals || 0
         }));
 }
 
@@ -279,6 +286,8 @@ function getGameState(room) {
 
         hasRolled: game.hasRolled,
         winnerId: game.winnerId,
+        gemTileIndex: game.gemTileIndex,
+        gemOfferPlayerId: game.gemOfferPlayerId || null,
 
         minigame: game.minigame ? {
             participants: [...game.minigame.participants],
@@ -334,7 +343,8 @@ function createPlayer(playerId, name, coins = 50) {
 
         double: false,
         frozen: false,
-        shield: false
+        shield: false,
+        crystals: 0
     };
 }
 
@@ -356,7 +366,9 @@ function createGame() {
         winnerId: null,
 
         advanceTimer: null,
-        minigame: null
+        minigame: null,
+        gemTileIndex: chooseGemTile(),
+        gemOfferPlayerId: null
     };
 }
 
@@ -928,7 +940,7 @@ function thermoCalc(socket, data) {
 
 function getMinigameConfig(room) {
     const round = room.game.round;
-    const rotation = ["runner", "gravity", "circuit", "balance", "friction", "thermo", "cosmology", "quantum"];
+    const rotation = ["runner", "gravity", "circuit", "balance", "friction", "thermo"];
     const selected = FORCE_MINIGAME || rotation[(Math.max(1, round) - 1) % rotation.length];
 
     if (selected === "thermo") {
@@ -947,14 +959,6 @@ function getMinigameConfig(room) {
             variant: variants[Math.floor((round - 1) / rotation.length) % variants.length],
             level: null,
             duration: PLAYER_SECONDS
-        };
-    }
-
-    if (selected === "cosmology" || selected === "quantum") {
-        return {
-            type: selected,
-            level: null,
-            duration: 60
         };
     }
 
@@ -1235,6 +1239,7 @@ function advanceTurn(room) {
     }
 
     game.currentPlayerId = null;
+    game.gemOfferPlayerId = null;
     game.turnCursor++;
     game.turnsTaken = game.turnCursor;
     game.hasRolled = false;
@@ -1309,14 +1314,17 @@ function rollDice(socket) {
         coinsChange,
         message,
         mapEvent,
+        gemOffer: tileType === "event" && player.pos % 48 === game.gemTileIndex,
         players: publicPlayers(room)
     });
 
+    game.gemOfferPlayerId = tileType === "event" && player.pos % 48 === game.gemTileIndex ? playerId : null;
     sendGameState(room);
 
     game.advanceTimer = setTimeout(() => {
+        game.gemOfferPlayerId = null;
         advanceTurn(room);
-    }, 1800);
+    }, game.gemOfferPlayerId ? 8000 : 1800);
 }
 
 function buyItem(socket, data) {
@@ -1393,6 +1401,45 @@ function buyItem(socket, data) {
 
     if (checkWinner(room)) return;
 
+    sendGameState(room);
+}
+
+
+function buyGem(socket) {
+    const room = getRoom(socket);
+    if (!room || !room.started || !room.game || room.game.phase !== "turn") return;
+
+    const playerId = socket.data.playerId;
+    const player = getPlayer(room, playerId);
+    const game = room.game;
+
+    if (!player || !player.connected || game.currentPlayerId !== playerId) return;
+    const validGemWindow = !game.hasRolled || game.gemOfferPlayerId === playerId;
+    if (!validGemWindow) return;
+    if (player.pos % 48 !== game.gemTileIndex) {
+        socket.emit("roomError", "El cristal no está en tu casilla actual.");
+        return;
+    }
+    if (player.coins < 50) {
+        socket.emit("roomError", "Necesitas 50 monedas para comprar el cristal.");
+        return;
+    }
+
+    const oldTile = game.gemTileIndex;
+    player.coins -= 50;
+    player.crystals = (player.crystals || 0) + 1;
+    game.gemTileIndex = chooseGemTile(oldTile);
+    game.gemOfferPlayerId = null;
+
+    io.to(room.code).emit("gemPurchased", {
+        playerId,
+        playerName: player.name,
+        cost: 50,
+        crystals: player.crystals,
+        previousTile: oldTile,
+        gemTileIndex: game.gemTileIndex,
+        players: publicPlayers(room)
+    });
     sendGameState(room);
 }
 
@@ -1639,6 +1686,10 @@ io.on("connection", socket => {
 
     socket.on("buyItem", data => {
         buyItem(socket, data || {});
+    });
+
+    socket.on("buyGem", () => {
+        buyGem(socket);
     });
 
     socket.on("lessonReady", () => {
