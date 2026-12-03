@@ -198,6 +198,7 @@ function publicPlayers(room) {
         .map(player => ({
             id: player.id,
             name: player.name,
+            profilePhoto: player.profilePhoto || "",
             points: player.points,
             coins: player.coins,
             pos: player.pos,
@@ -334,10 +335,11 @@ function clearRoomTimers(room) {
     }
 }
 
-function createPlayer(playerId, name, coins = 50) {
+function createPlayer(playerId, name, coins = 50, profilePhoto = "") {
     return {
         id: playerId,
         name: String(name || "Jugador").slice(0, 20),
+        profilePhoto: String(profilePhoto || ""),
 
         socketId: null,
         connected: true,
@@ -403,7 +405,7 @@ function createRoom(socket, data) {
         maxPlayers: MAX_PLAYERS,
         started: false,
         players: [
-            createPlayer(playerId, playerName, 65)
+            createPlayer(playerId, playerName, 65, data?.profilePhoto || socket.handshake.auth?.profilePhoto)
         ],
         game: null
     };
@@ -463,7 +465,7 @@ function joinRoom(socket, data) {
         return;
     }
 
-    const player = createPlayer(playerId, playerName);
+    const player = createPlayer(playerId, playerName, 50, data?.profilePhoto || socket.handshake.auth?.profilePhoto);
 
     player.socketId = socket.id;
 
@@ -490,6 +492,11 @@ function restorePlayer(socket, playerId, room) {
     if (player.disconnectTimer) {
         clearTimeout(player.disconnectTimer);
         player.disconnectTimer = null;
+    }
+
+    const incomingPhoto = socket.handshake.auth?.profilePhoto;
+    if (incomingPhoto) {
+        player.profilePhoto = String(incomingPhoto);
     }
 
     player.connected = true;
@@ -986,7 +993,7 @@ function startMinigame(room) {
 
     let config = getMinigameConfig(room);
 
-    if (config.type === "thermo" && participants.length !== 4) {
+    if (config.type === "thermo" && participants.length < 2) {
         config = { type: "runner", variant: "classic", level: null, duration: PLAYER_SECONDS };
     }
 
@@ -1637,6 +1644,17 @@ function handleDisconnect(socket) {
 
         if (room.game.phase === "lesson") {
             checkLessonReady(room);
+        }
+
+        if (room.game.phase === "minigame" && room.game.minigame && room.game.minigame.type !== "thermo") {
+            const connectedParticipants = room.game.minigame.participants.filter(id => getPlayer(room, id)?.connected);
+            const allConnectedDone = connectedParticipants.length > 0 && connectedParticipants.every(id =>
+                Object.prototype.hasOwnProperty.call(room.game.minigame.scores, id)
+            );
+            if (allConnectedDone) {
+                finishMinigame(room);
+                return;
+            }
         }
 
         sendGameState(room);
