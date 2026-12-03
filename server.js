@@ -928,7 +928,7 @@ function thermoCalc(socket, data) {
 
 function getMinigameConfig(room) {
     const round = room.game.round;
-    const rotation = ["runner", "gravity", "circuit", "balance", "friction", "thermo"];
+    const rotation = ["runner", "gravity", "circuit", "balance", "friction", "thermo", "cosmology", "quantum"];
     const selected = FORCE_MINIGAME || rotation[(Math.max(1, round) - 1) % rotation.length];
 
     if (selected === "thermo") {
@@ -947,6 +947,14 @@ function getMinigameConfig(room) {
             variant: variants[Math.floor((round - 1) / rotation.length) % variants.length],
             level: null,
             duration: PLAYER_SECONDS
+        };
+    }
+
+    if (selected === "cosmology" || selected === "quantum") {
+        return {
+            type: selected,
+            level: null,
+            duration: 60
         };
     }
 
