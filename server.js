@@ -120,6 +120,16 @@ const MAP_EVENTS = {
     ]
 };
 
+function normalizeMapName(rawName) {
+    const cleaned = String(rawName || "").trim();
+    if (!cleaned) return MAPS[0];
+    const exact = MAPS.find(m => m.toLowerCase() === cleaned.toLowerCase());
+    if (exact) return exact;
+    const partial = MAPS.find(m => m.toLowerCase().includes(cleaned.toLowerCase()));
+    if (partial) return partial;
+    return MAPS[0];
+}
+
 function normalizeTileIndex(position) {
     return ((Number(position) % 48) + 48) % 48;
 }
@@ -385,9 +395,7 @@ function createRoom(socket, data) {
 
     const playerName = data?.playerName || "Jugador";
 
-    const mapName = MAPS.includes(data?.mapName)
-        ? data.mapName
-        : MAPS[0];
+    const mapName = normalizeMapName(data?.mapName);
 
     cleanupPlayerMembership(playerId);
 
@@ -532,8 +540,8 @@ function configureRoom(socket, data) {
         return;
     }
 
-    if (MAPS.includes(data?.mapName)) {
-        room.mapName = data.mapName;
+    if (data?.mapName) {
+        room.mapName = normalizeMapName(data.mapName);
     }
 
     if (Number.isInteger(data?.maxPlayers)) {
