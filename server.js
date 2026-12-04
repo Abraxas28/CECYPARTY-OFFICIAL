@@ -1787,6 +1787,25 @@ io.on("connection", socket => {
         socket.to(room.code).emit("atomRushStationSync", data);
     });
 
+    socket.on("glacialSync", data => {
+        const room = getRoom(socket);
+        if (!room) return;
+        socket.to(room.code).emit("glacialSync", {
+            senderId: socket.data.playerId,
+            ...data
+        });
+    });
+
+    socket.on("glacialRequestState", () => {
+        const room = getRoom(socket);
+        if (!room) return;
+        socket.emit("glacialRoomInfo", {
+            code: room.code,
+            hostId: room.hostId,
+            players: publicPlayers(room)
+        });
+    });
+
     socket.on("disconnect", () => {
         handleDisconnect(socket);
     });
