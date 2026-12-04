@@ -1757,6 +1757,30 @@ io.on("connection", socket => {
         thermoCalc(socket, data || {});
     });
 
+
+    socket.on("startAtomRush", () => {
+        const room = getRoom(socket);
+        if (!room || room.hostId !== socket.data.playerId) return;
+
+        room.maxPlayers = 4;
+        io.to(room.code).emit("atomRushStarted", {
+            code: room.code,
+            players: publicPlayers(room).slice(0, 4)
+        });
+    });
+
+    socket.on("atomRushPlayerSync", data => {
+        const room = getRoom(socket);
+        if (!room) return;
+        socket.to(room.code).emit("atomRushPlayerSync", data);
+    });
+
+    socket.on("atomRushStationSync", data => {
+        const room = getRoom(socket);
+        if (!room) return;
+        socket.to(room.code).emit("atomRushStationSync", data);
+    });
+
     socket.on("disconnect", () => {
         handleDisconnect(socket);
     });
