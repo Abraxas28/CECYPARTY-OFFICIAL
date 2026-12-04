@@ -1788,23 +1788,24 @@ io.on("connection", socket => {
     });
 
     socket.on("glacialSync", data => {
-        const room = getRoom(socket);
-        if (!room) return;
-        socket.to(room.code).emit("glacialSync", {
-            senderId: socket.data.playerId,
-            ...data
-        });
+    const room = getRoom(socket);
+    if (!room || !data || typeof data.action !== "string") return;
+    socket.to(room.code).emit("glacialSync", {
+        ...data,
+        senderId: socket.data.playerId
     });
+});
 
-    socket.on("glacialRequestState", () => {
-        const room = getRoom(socket);
-        if (!room) return;
-        socket.emit("glacialRoomInfo", {
-            code: room.code,
-            hostId: room.hostId,
-            players: publicPlayers(room)
-        });
+socket.on("glacialRequestState", () => {
+    const room = getRoom(socket);
+    if (!room) return;
+    socket.emit("glacialRoomInfo", {
+        code: room.code,
+        hostId: room.hostId,
+        players: publicPlayers(room),
+        allPlayers: room.players.map(p => ({ id: p.id, name: p.name, connected: p.connected }))
     });
+});
 
     socket.on("disconnect", () => {
         handleDisconnect(socket);
