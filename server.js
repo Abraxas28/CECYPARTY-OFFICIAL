@@ -47,7 +47,13 @@ const MAPS = [
     "Pirámides de la Materia",
     "Océano de las Presiones",
     "Valle de los Elementos",
-    "Montañas de la Gravedad"
+    "Montañas de la Gravedad",
+    "Estación Ortográfica",
+    "Mansión Embrujada de las Metáforas",
+    "Cielo de Sinónimos",
+    "Mundo Glacial de los Diálogos",
+    "Mundo de Caramelos para la Comprensión",
+    "Ciudad Cibernética de los Refranes"
 ];
 
 const SHOP_ITEMS = {
